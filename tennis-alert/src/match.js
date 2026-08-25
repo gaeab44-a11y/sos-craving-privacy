@@ -133,8 +133,21 @@ export function buildMatch(input) {
     superTiebreak,
     startedAt: input.startedAt ?? null,
     durationMinutes: input.durationMinutes ?? null,
+    // Statistiques cumulées (voir stats.js) : présentes seulement si le
+    // fournisseur donne l'historique point par point.
+    stats: input.stats ?? null,
+    firstServe: Array.isArray(input.firstServe) ? input.firstServe : [null, null],
     raw: input.raw ?? null,
   };
   match.tiebreak = superTiebreak || isTiebreakNow(games, points);
   return match;
+}
+
+// Statistiques du set en cours (« set ») ou de tout le match (« match »).
+export function statsFor(match, scope = 'set') {
+  if (!match.stats) return null;
+  if (scope === 'match') return match.stats.match;
+  const current = match.currentSet;
+  if (!current) return null;
+  return match.stats.bySet[current] ?? null;
 }

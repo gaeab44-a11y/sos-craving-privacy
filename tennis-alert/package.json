@@ -10,6 +10,7 @@
     "once": "node src/index.js --once",
     "check": "node src/index.js --check",
     "dump": "node src/index.js --dump",
+    "explain": "node src/index.js --explain",
     "demo": "PROVIDER=mock node src/index.js --once --dry-run",
     "telegram:whoami": "node scripts/telegram-whoami.js",
     "telegram:test": "node src/index.js --test-telegram",

@@ -1,3 +1,5 @@
+import { statsFor } from './match.js';
+
 export function escapeHtml(text) {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
@@ -46,6 +48,22 @@ export function buildTelegramMessage(rule, match) {
   }
   if (match.points) {
     lines.push(`Points : <b>${escapeHtml(`${match.points.a} - ${match.points.b}`)}</b>${serve}`);
+  }
+
+  const stats = statsFor(match, 'set');
+  if (stats) {
+    lines.push('');
+    lines.push(`Depuis le début du set ${match.currentSet} :`);
+    lines.push(`· ${stats.deuceGames} jeu(x) passé(s) par 40A sur ${stats.gamesPlayed}`);
+    lines.push(`· ${stats.breakPoints} balle(s) de break sur ${stats.breakPointGames} jeu(x)`);
+  }
+
+  const firstServe = match.firstServe ?? [null, null];
+  if (firstServe.some((value) => value !== null)) {
+    const detail = match.players
+      .map((player, side) => `${escapeHtml(player.name)} ${firstServe[side] === null ? '?' : `${firstServe[side]}%`}`)
+      .join(' · ');
+    lines.push(`· 1re balle : ${detail}`);
   }
 
   const duration = formatDuration(match.durationMinutes);

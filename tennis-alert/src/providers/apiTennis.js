@@ -1,4 +1,5 @@
 import { buildMatch, computeSetsWon, isCompletedSet, parsePair, toInt } from '../match.js';
+import { analysePointByPoint, extractFirstServePercent } from '../stats.js';
 
 const BASE_URL = 'https://api.api-tennis.com/tennis/';
 const GRAND_SLAMS = /(australian open|roland garros|french open|wimbledon|us open)/i;
@@ -21,6 +22,24 @@ export function createApiTennisProvider({ apiKey, timezone = 'UTC', fetchImpl = 
         throw new Error(`api-tennis : ${body.error ?? body.result ?? 'requête refusée'}`);
       }
       return Array.isArray(body?.result) ? body.result : [];
+    },
+    // Détail d'un match : historique point par point et statistiques de
+    // service, absents de la réponse « livescore » chez certains comptes.
+    async fetchDetail(matchKey) {
+      const url = new URL(BASE_URL);
+      url.searchParams.set('method', 'get_fixtures');
+      url.searchParams.set('APIkey', apiKey);
+      url.searchParams.set('timezone', timezone);
+      url.searchParams.set('match_key', String(matchKey));
+
+      const response = await fetchImpl(url, { headers: { accept: 'application/json' } });
+      if (!response.ok) throw new Error(`api-tennis a répondu HTTP ${response.status} ${response.statusText}`);
+      const body = await response.json();
+      if (body && Number(body.success) === 0) {
+        throw new Error(`api-tennis : ${body.error ?? 'requête refusée'}`);
+      }
+      const rows = Array.isArray(body?.result) ? body.result : [];
+      return rows[0] ?? null;
     },
     normalize: (row, options) => normalizeApiTennisRow(row, options),
   };
@@ -98,6 +117,9 @@ export function normalizeApiTennisRow(row, { now = Date.now(), timezone = 'UTC',
   const startedAt = plausible ? apiStart : firstSeenAt;
   const durationMinutes = startedAt === null ? null : Math.max(0, Math.round((now - startedAt) / 60000));
 
+  const pointByPoint = row.pointbypoint ?? row.point_by_point ?? null;
+  const stats = pointByPoint ? analysePointByPoint(pointByPoint) : null;
+
   return buildMatch({
     id: String(row.event_key ?? `${tournament}-${row.event_first_player}-${row.event_second_player}`),
     tournament,
@@ -119,6 +141,8 @@ export function normalizeApiTennisRow(row, { now = Date.now(), timezone = 'UTC',
     superTiebreak: doubles && currentSet === bestOf,
     startedAt,
     durationMinutes,
+    stats: stats && stats.available ? stats : null,
+    firstServe: extractFirstServePercent(row.statistics ?? row.match_statistics ?? []),
     raw: row,
   });
 }

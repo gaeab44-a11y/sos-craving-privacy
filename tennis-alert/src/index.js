@@ -7,7 +7,15 @@ import { createProvider } from './providers/index.js';
 import { createTelegramNotifier, sendWithRetry } from './notify/telegram.js';
 import { createState } from './state.js';
 import { buildTelegramMessage, summarize } from './format.js';
-import { matchingRules, normalizeRule, validateRules } from './rules/engine.js';
+import {
+  couldMatch,
+  evaluate,
+  explain,
+  matchingRules,
+  normalizeRule,
+  usesDeepConditions,
+  validateRules,
+} from './rules/engine.js';
 
 function parseArgs(argv) {
   const args = { envFile: '.env' };
@@ -17,6 +25,7 @@ function parseArgs(argv) {
     else if (arg === '--check') args.check = true;
     else if (arg === '--dump') args.dump = true;
     else if (arg === '--test-telegram') args.testTelegram = true;
+    else if (arg === '--explain') args.explain = true;
     else if (arg === '--verbose') args.verbose = true;
     else if (arg.startsWith('--env=')) args.envFile = arg.slice('--env='.length);
     else if (arg === '--help' || arg === '-h') args.help = true;
@@ -33,10 +42,11 @@ tennis-alert — alertes Telegram sur les matchs de tennis en direct
   npm run check             vérifie la configuration et les règles, puis quitte
   npm run demo              rejoue des matchs de test sans rien envoyer
   npm run dump              affiche les matchs en direct tels que l'API les renvoie
+  npm run explain           montre, règle par règle, ce qui passe et ce qui bloque
   npm run telegram:whoami   trouve ton TELEGRAM_CHAT_ID
   npm run telegram:test     envoie un message de test
 
-Options : --once  --dry-run  --check  --dump  --test-telegram  --verbose  --env=chemin
+Options : --once  --dry-run  --check  --dump  --explain  --test-telegram  --verbose  --env=chemin
 `;
 
 export function loadRules(file) {
@@ -51,8 +61,43 @@ export function loadRules(file) {
   return rules;
 }
 
-// Une passe complète : récupérer, normaliser, évaluer, alerter.
-export async function runCycle({ provider, notifier, rules, state, config, now = Date.now(), sendOptions }) {
+// Certaines conditions (40A, balles de break, % de première balle) réclament
+// le détail d'un match : un appel API de plus, réservé aux matchs qui peuvent
+// encore satisfaire une règle.
+export async function enrichMatch({ provider, match, config, cache, now = Date.now() }) {
+  if (typeof provider.fetchDetail !== 'function') return match;
+
+  const ttl = (config.detailTtlSeconds ?? 60) * 1000;
+  const cached = cache?.get(match.id);
+  let row = cached && now - cached.at < ttl ? cached.row : null;
+
+  if (!row) {
+    const key = match.raw?.event_key ?? match.id;
+    row = await provider.fetchDetail(key);
+    cache?.set(match.id, { at: now, row });
+  }
+  if (!row) return match;
+
+  const detailed = provider.normalize({ ...(match.raw ?? {}), ...row }, {
+    now,
+    timezone: config.apiTennisTimezone,
+  });
+  match.stats = detailed.stats ?? match.stats;
+  match.firstServe = detailed.firstServe?.some((v) => v !== null) ? detailed.firstServe : match.firstServe;
+  return match;
+}
+
+// Une passe complète : récupérer, normaliser, enrichir si besoin, évaluer, alerter.
+export async function runCycle({
+  provider,
+  notifier,
+  rules,
+  state,
+  config,
+  now = Date.now(),
+  sendOptions,
+  detailCache,
+}) {
   const rows = await provider.fetchRows();
   const matches = [];
 
@@ -75,8 +120,22 @@ export async function runCycle({ provider, notifier, rules, state, config, now =
     matches.push(match);
   }
 
+  const deepRules = rules.filter((rule) => rule.enabled && usesDeepConditions(rule.when));
+
   const alerts = [];
   for (const match of matches) {
+    // Enrichissement : seulement si une règle « profonde » reste possible.
+    if (deepRules.length > 0 && !match.stats && deepRules.some((rule) => couldMatch(match, rule.when))) {
+      try {
+        await enrichMatch({ provider, match, config, cache: detailCache, now });
+        if (!match.stats) {
+          log.debug(`Aucun détail point par point pour ${summarize(match)} — conditions cumulées non évaluables.`);
+        }
+      } catch (error) {
+        log.warn(`Détail indisponible pour ${summarize(match)} : ${error.message}`);
+      }
+    }
+
     for (const rule of matchingRules(match, rules)) {
       if (!state.shouldFire(rule, match.id, now)) {
         log.debug(`Déjà signalé : « ${rule.label} » — ${summarize(match)}`);
@@ -157,9 +216,41 @@ async function main() {
   }
 
   const state = createState(config.stateFile);
+  const detailCache = new Map();
+
+  if (args.explain) {
+    const rows = await provider.fetchRows();
+    const now = Date.now();
+    const matches = rows.map((row) => provider.normalize(row, { now, timezone: config.apiTennisTimezone }));
+    if (matches.length === 0) console.log('Aucun match en direct pour le moment.');
+
+    for (const match of matches) {
+      for (const rule of active.filter((r) => usesDeepConditions(r.when))) {
+        if (!match.stats && couldMatch(match, rule.when)) {
+          await enrichMatch({ provider, match, config, cache: detailCache, now }).catch((error) =>
+            log.warn(`Détail indisponible : ${error.message}`),
+          );
+        }
+      }
+      console.log(`\n── ${summarize(match)}`);
+      console.log(`   ${[match.tournament, match.round, match.category].filter(Boolean).join(' · ')}`);
+      for (const rule of active) {
+        const ok = evaluate(match, rule.when);
+        const lines = explain(match, rule.when);
+        const blocking = lines.find((line) => !line.ok);
+        console.log(`   ${ok ? '✅' : '❌'} ${rule.id}${ok || !blocking ? '' : ` — bloque sur : ${blocking.label}${blocking.detail ? ` (${blocking.detail})` : ''}`}`);
+        if (args.verbose) {
+          for (const line of lines) {
+            console.log(`        ${'  '.repeat(line.depth)}${line.ok ? '✓' : '✗'} ${line.label}${line.detail ? ` — ${line.detail}` : ''}`);
+          }
+        }
+      }
+    }
+    return 0;
+  }
 
   if (args.once) {
-    const { matches, alerts } = await runCycle({ provider, notifier, rules, state, config });
+    const { matches, alerts } = await runCycle({ provider, notifier, rules, state, config, detailCache });
     log.info(`${matches.length} match(s) en direct · ${alerts.length} alerte(s) envoyée(s).`);
     return 0;
   }
@@ -178,7 +269,7 @@ async function main() {
 
   while (!stopping) {
     try {
-      const { matches, alerts } = await runCycle({ provider, notifier, rules, state, config });
+      const { matches, alerts } = await runCycle({ provider, notifier, rules, state, config, detailCache });
       consecutiveFailures = 0;
       log.debug(`${matches.length} match(s) en direct · ${alerts.length} alerte(s).`);
     } catch (error) {
