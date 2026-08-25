@@ -194,20 +194,14 @@ npm run explain -- --verbose # le détail de chaque condition
 C'est l'outil à utiliser si une règle ne se déclenche jamais : il dit
 immédiatement si c'est le seuil qui est trop strict ou la donnée qui manque.
 
-### Les règles livrées par défaut
+### La règle livrée
 
-| Règle | État | Se déclenche quand |
-|---|---|---|
-| `3e-set-sous-tension` | **active** | 3ᵉ set, ≥ 5 jeux joués, ≥ 4 jeux à 40A, ≥ 6 balles de break sur ≥ 3 jeux, < 55 % de première balle. |
-| `balle-de-match` | désactivée | Un joueur ATP/WTA a une balle de match. |
-| `set-decisif` | désactivée | Un match ATP/WTA entre dans son set décisif. |
-| `jeu-decisif` | désactivée | Un tie-break démarre. |
-| `remontada-possible` | désactivée | En 5 sets, un joueur mène 2 sets à 0. |
-| `marathon` | désactivée | Un match dépasse 3 heures. |
-| `mes-joueurs` | désactivée | Modèle à personnaliser avec tes joueurs. |
+`rules.json` ne contient que ta règle, `3e-set-sous-tension`. Rien d'autre ne
+peut se déclencher.
 
-Les règles désactivées sont là comme exemples : passe `"enabled": true` pour en
-activer une.
+D'autres exemples (balle de match, tie-break, match marathon, suivre des joueurs
+précis) sont décrits dans l'historique du dépôt si tu veux en ajouter un jour ;
+la table des conditions ci-dessus suffit pour en écrire de nouvelles.
 
 ---
 
