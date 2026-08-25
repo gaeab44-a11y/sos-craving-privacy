@@ -1,0 +1,49 @@
+# Vérification périodique via GitHub Actions.
+# Alternative sans serveur au mode « npm start », mais moins réactive :
+# GitHub ne garantit pas la ponctualité des crons (souvent 5 à 15 min de retard).
+# Pour du vrai temps réel, fais tourner « npm start » en continu (Docker, VPS,
+# Raspberry Pi…).
+name: Surveillance tennis
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: tennis-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # L'état (alertes déjà envoyées) doit survivre entre deux exécutions,
+      # sinon la même alerte repart à chaque fois.
+      - name: Restaurer l'état
+        uses: actions/cache/restore@v4
+        with:
+          path: .state.json
+          key: tennis-alert-state-${{ github.run_id }}
+          restore-keys: tennis-alert-state-
+
+      - name: Vérifier les matchs en direct
+        env:
+          PROVIDER: api-tennis
+          API_TENNIS_KEY: ${{ secrets.API_TENNIS_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node src/index.js --once
+
+      - name: Sauvegarder l'état
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .state.json
+          key: tennis-alert-state-${{ github.run_id }}
