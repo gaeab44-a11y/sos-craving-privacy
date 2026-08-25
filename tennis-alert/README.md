@@ -207,9 +207,13 @@ la table des conditions ci-dessus suffit pour en écrire de nouvelles.
 
 ## 4. Où faire tourner le programme
 
+**Le plus simple : [DEPLOY.md](DEPLOY.md)** — mise en ligne sur Railway depuis
+le navigateur, sans ligne de commande, vérification toutes les 15 s.
+
 | Solution | Réactivité | Remarque |
 |---|---|---|
-| `npm start` sur un VPS / Raspberry Pi / Mac allumé | ~60 s | Le plus fiable. |
+| Railway (voir `DEPLOY.md`) | ~15 s | Aucune machine chez toi, ~5 $/mois. |
+| `npm start` sur un VPS / Raspberry Pi / Mac allumé | ~15 s | Le plus fiable si tu as déjà un serveur. |
 | Docker : `docker build -t tennis-alert . && docker run --env-file .env -v tennis:/data tennis-alert` | ~60 s | Idem, isolé. |
 | GitHub Actions (`.github/workflows/watch.yml`) | 10 à 25 min | Sans serveur, mais les crons GitHub sont souvent en retard : les balles de match seront ratées. |
 

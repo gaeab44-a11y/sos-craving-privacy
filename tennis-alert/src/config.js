@@ -39,7 +39,7 @@ export function loadConfig(env = process.env, { cwd = process.cwd() } = {}) {
     apiTennisTimezone: (env.API_TENNIS_TIMEZONE || 'UTC').trim(),
     telegramToken: (env.TELEGRAM_BOT_TOKEN || '').trim(),
     telegramChatId: (env.TELEGRAM_CHAT_ID || '').trim(),
-    pollIntervalSeconds: Math.max(15, int(env.POLL_INTERVAL_SECONDS, 60)),
+    pollIntervalSeconds: Math.max(10, int(env.POLL_INTERVAL_SECONDS, 15)),
     detailTtlSeconds: Math.max(0, int(env.DETAIL_TTL_SECONDS, 60)),
     rulesFile: path.resolve(cwd, env.RULES_FILE || 'rules.json'),
     stateFile: path.resolve(cwd, env.STATE_FILE || '.state.json'),
